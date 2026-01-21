@@ -1,14 +1,13 @@
 package com.vigilhawklabs.comply_pro_service.service;
 
-import com.vigilhawklabs.comply_pro_service.dto.CreateTaskAssignmentRequest;
-import com.vigilhawklabs.comply_pro_service.dto.CreateWorkflowRequest;
+import com.vigilhawklabs.comply_pro_service.dto.*;
 import com.vigilhawklabs.comply_pro_service.model.*;
 import com.vigilhawklabs.comply_pro_service.repository.TaskAssignmentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 @Service
@@ -20,9 +19,8 @@ public class TaskAssignmentService {
         this.repository = repository;
     }
 
-    /**
-     * Create SINGLE task assignment
-     */
+    /* ---------- CREATE SINGLE ---------- */
+
     public TaskAssignment createSingle(CreateTaskAssignmentRequest req) {
 
         TaskAssignment ta = new TaskAssignment();
@@ -43,13 +41,12 @@ public class TaskAssignmentService {
         return repository.save(ta);
     }
 
-    /**
-     * Create FULL WORKFLOW in ONE TRANSACTION
-     */
+    /* ---------- CREATE WORKFLOW (BULK) ---------- */
+
     @Transactional
     public List<TaskAssignment> createWorkflow(CreateWorkflowRequest req) {
 
-        List<TaskAssignment> assignments = new ArrayList<>();
+        List<TaskAssignment> result = new ArrayList<>();
 
         for (CreateWorkflowRequest.LevelRequest levelReq : req.levels) {
 
@@ -64,26 +61,59 @@ public class TaskAssignmentService {
                 ta.setEntityId(req.entityId);
                 ta.setTenantId(req.tenantId);
                 ta.setExecutionMode(req.executionMode);
-
                 ta.setLevel(levelReq.level);
                 ta.setSequence(ar.sequence);
-
                 ta.setPrincipalType(ar.principalType);
                 ta.setPrincipalId(ar.principalId);
-
                 ta.setStatus(ApprovalStatus.PENDING);
                 ta.setActive(active);
 
-                assignments.add(ta);
+                result.add(ta);
             }
         }
 
-        return repository.saveAll(assignments);
+        return repository.saveAll(result);
     }
 
-    public List<TaskAssignment> getByEntity(UUID entityId) {
-        return repository.findByEntityId(entityId);
+    /* ---------- GET WORKFLOW (UI VIEW) ---------- */
+
+    public WorkflowViewDto getWorkflow(UUID entityId) {
+
+        List<TaskAssignment> all =
+                repository.findByEntityId(entityId);
+
+        if (all.isEmpty()) {
+            throw new RuntimeException("No workflow found for entity");
+        }
+
+        WorkflowViewDto workflow = new WorkflowViewDto();
+        workflow.entityId = entityId;
+        workflow.executionMode = all.get(0).getExecutionMode();
+
+        Map<Integer, List<TaskAssignment>> grouped =
+                all.stream()
+                        .collect(Collectors.groupingBy(
+                                TaskAssignment::getLevel,
+                                TreeMap::new,
+                                Collectors.toList()
+                        ));
+
+        workflow.levels = grouped.entrySet().stream()
+                .map(entry -> {
+                    LevelViewDto levelDto = new LevelViewDto();
+                    levelDto.level = entry.getKey();
+                    levelDto.assignments = entry.getValue().stream()
+                            .sorted(Comparator.comparing(TaskAssignment::getSequence))
+                            .map(AssignmentViewDto::from)
+                            .toList();
+                    return levelDto;
+                })
+                .toList();
+
+        return workflow;
     }
+
+    /* ---------- OTHER ---------- */
 
     public List<TaskAssignment> getByTenant(String tenantId) {
         return repository.findByTenantId(tenantId);

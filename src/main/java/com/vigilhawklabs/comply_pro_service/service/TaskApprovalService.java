@@ -1,9 +1,10 @@
 package com.vigilhawklabs.comply_pro_service.service;
 
 import com.vigilhawklabs.comply_pro_service.model.*;
-import com.vigilhawklabs.comply_pro_service.repository.TaskAssignmentAuditRepository;
 import com.vigilhawklabs.comply_pro_service.repository.TaskAssignmentRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.vigilhawklabs.comply_pro_service.exception.ApprovalException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -12,25 +13,31 @@ import java.util.UUID;
 @Service
 public class TaskApprovalService {
 
-    private final TaskAssignmentRepository repo;
-    private final TaskAssignmentAuditRepository auditRepo;
+    private final TaskAssignmentRepository repository;
 
-    public TaskApprovalService(TaskAssignmentRepository repo,
-                               TaskAssignmentAuditRepository auditRepo) {
-        this.repo = repo;
-        this.auditRepo = auditRepo;
+    public TaskApprovalService(TaskAssignmentRepository repository) {
+        this.repository = repository;
     }
 
+    @Transactional
     public TaskAssignment approve(UUID assignmentId, String userId) {
 
-        TaskAssignment ta = repo.findById(assignmentId)
-                .orElseThrow(() -> new RuntimeException("Assignment not found"));
+        TaskAssignment ta = repository.findById(assignmentId)
+                .orElseThrow(() ->
+                        new RuntimeException("TaskAssignment not found"));
+
+        // 🚫 block level jumping
+        validatePreviousLevelsCompleted(ta);
+
+        if (ta.getStatus() != ApprovalStatus.PENDING) {
+            throw new IllegalStateException("Task already processed");
+        }
 
         ta.setStatus(ApprovalStatus.APPROVED);
         ta.setApprovedBy(userId);
         ta.setApprovedAt(LocalDateTime.now());
 
-        repo.save(ta);
+        repository.save(ta);
 
         if (ta.getExecutionMode() == ExecutionMode.HIERARCHICAL) {
             activateNextLevelIfEligible(ta);
@@ -39,39 +46,50 @@ public class TaskApprovalService {
         return ta;
     }
 
+    /* ---------- VALIDATION ---------- */
 
-    private void activateNextLevelIfEligible(TaskAssignment ta) {
+    private void validatePreviousLevelsCompleted(TaskAssignment current) {
 
-        List<TaskAssignment> current =
-                repo.findByEntityIdAndLevel(ta.getEntityId(), ta.getLevel());
+        List<TaskAssignment> allAssignments =
+                repository.findByEntityId(current.getEntityId());
 
-        boolean allApproved = current.stream()
-                .allMatch(t -> t.getStatus() == ApprovalStatus.APPROVED);
+        boolean previousLevelsIncomplete = allAssignments.stream()
+                .filter(a -> a.getLevel() < current.getLevel())
+                .anyMatch(a -> a.getStatus() != ApprovalStatus.APPROVED);
 
-        if (!allApproved) return;
+        if (previousLevelsIncomplete) {
+            throw new ApprovalException(
+                    "Cannot approve level " + current.getLevel()
+                            + ". Complete all previous levels first."
+            );
 
-        List<TaskAssignment> next =
-                repo.findByEntityIdAndLevel(ta.getEntityId(), ta.getLevel() + 1);
-
-        next.forEach(t -> t.setActive(true));
-        repo.saveAll(next);
+        }
     }
 
-    private void logAudit(TaskAssignment ta,
-                          ApprovalStatus oldStatus,
-                          ApprovalStatus newStatus,
-                          String user,
-                          String comment) {
+    /* ---------- ACTIVATE NEXT LEVEL ---------- */
 
-        TaskAssignmentAudit audit = new TaskAssignmentAudit(
-                null,
-                ta.getTaskAssignmentId(),
-                oldStatus,
-                newStatus,
-                user,
-                LocalDateTime.now(),
-                comment
-        );
-        auditRepo.save(audit);
+    private void activateNextLevelIfEligible(TaskAssignment approved) {
+
+        List<TaskAssignment> allAssignments =
+                repository.findByEntityId(approved.getEntityId());
+
+        int currentLevel = approved.getLevel();
+
+        boolean currentLevelComplete = allAssignments.stream()
+                .filter(a -> a.getLevel() == currentLevel)
+                .allMatch(a -> a.getStatus() == ApprovalStatus.APPROVED);
+
+        if (!currentLevelComplete) {
+            return;
+        }
+
+        allAssignments.stream()
+                .filter(a -> a.getLevel() == currentLevel + 1)
+                .forEach(a -> {
+                    if (!a.isActive()) {
+                        a.setActive(true);
+                        repository.save(a);
+                    }
+                });
     }
 }

@@ -2,6 +2,7 @@ package com.vigilhawklabs.comply_pro_service.controller;
 
 import com.vigilhawklabs.comply_pro_service.dto.CreateTaskAssignmentRequest;
 import com.vigilhawklabs.comply_pro_service.dto.CreateWorkflowRequest;
+import com.vigilhawklabs.comply_pro_service.dto.WorkflowViewDto;
 import com.vigilhawklabs.comply_pro_service.model.TaskAssignment;
 import com.vigilhawklabs.comply_pro_service.service.TaskAssignmentService;
 import org.springframework.web.bind.annotation.*;
@@ -19,49 +20,40 @@ public class TaskAssignmentController {
         this.service = service;
     }
 
-    /**
-     * Create SINGLE task assignment
-     */
+    /* ---------- CREATE SINGLE ---------- */
+
     @PostMapping
     public TaskAssignment createSingle(
             @RequestBody CreateTaskAssignmentRequest req) {
-
         return service.createSingle(req);
     }
 
-    /**
-     * Create FULL WORKFLOW (multiple levels + sequences) in one request
-     */
+    /* ---------- CREATE WORKFLOW (BULK) ---------- */
+
     @PostMapping("/bulk")
     public List<TaskAssignment> createWorkflow(
             @RequestBody CreateWorkflowRequest request) {
-
         return service.createWorkflow(request);
     }
 
-    /**
-     * Fetch assignments by entity
-     */
-    @GetMapping("/entity/{entityId}")
-    public List<TaskAssignment> getByEntity(
-            @PathVariable UUID entityId) {
+    /* ---------- GET WORKFLOW (UI VIEW) ---------- */
 
-        return service.getByEntity(entityId);
+    @GetMapping("/entity/{entityId}/workflow")
+    public WorkflowViewDto getWorkflow(
+            @PathVariable UUID entityId) {
+        return service.getWorkflow(entityId);
     }
 
-    /**
-     * Fetch assignments by tenant
-     */
+    /* ---------- GET BY TENANT ---------- */
+
     @GetMapping("/tenant/{tenantId}")
     public List<TaskAssignment> getByTenant(
             @PathVariable String tenantId) {
-
         return service.getByTenant(tenantId);
     }
 
-    /**
-     * Deactivate assignment
-     */
+    /* ---------- DEACTIVATE ---------- */
+
     @PutMapping("/{id}/deactivate")
     public void deactivate(@PathVariable UUID id) {
         service.deactivate(id);

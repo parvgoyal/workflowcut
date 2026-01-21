@@ -12,6 +12,4 @@ public interface TaskAssignmentRepository
     List<TaskAssignment> findByEntityId(UUID entityId);
 
     List<TaskAssignment> findByTenantId(String tenantId);
-
-    List<TaskAssignment> findByEntityIdAndLevel(UUID entityId, Integer level);
 }
